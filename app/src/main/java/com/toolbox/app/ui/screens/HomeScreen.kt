@@ -45,6 +45,7 @@ val Tools = listOf(
     Tool("editor", "محرر الصور", "Photo editor", "قص وفلاتر ورسم", "Crop, filters, draw", Icons.Rounded.Brush, AccEditor),
     Tool("apk", "APK / XAPK", "APK / XAPK", "تثبيت واستخراج", "Install & extract", Icons.Rounded.Android, AccApk),
     Tool("dl", "مدير التحميل", "Downloader", "تحميلات منظّمة", "Organized downloads", Icons.Rounded.Download, AccDownload),
+    Tool("mtz", "الثيمات", "Themes", "ثبّت ثيمات mtz", "Install .mtz themes", Icons.Rounded.Palette, AccEditor),
     Tool("notes", "المفكرة", "Notepad", "ملاحظات سريعة", "Quick notes", Icons.Rounded.EditNote, AccNotes),
     Tool("device", "معلومات الجهاز", "Device info", "المواصفات والحالة", "Specs & status", Icons.Rounded.Info, AccInfo),
     Tool("settings", "الإعدادات", "Settings", "اللغة والصلاحيات", "Language & permissions", Icons.Rounded.Settings, AccSettings),

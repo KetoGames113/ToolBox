@@ -41,6 +41,7 @@ fun openPath(nav: Nav, c: Context, path: String) {
     val e = File(path).extension.lowercase()
     when {
         e == "apk" || e == "xapk" || e == "apks" || e == "apkm" -> nav.go("bundle", path)
+        e == "mtz" -> nav.go("mtz", path)
         e in IMG -> nav.go("image", path)
         e in VID -> nav.go("video", path)
         e in AUD -> nav.go("audio", path)
