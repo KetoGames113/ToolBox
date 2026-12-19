@@ -14,7 +14,17 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.10.2 }
-      - run: gradle :app:assembleRelease -PvCode=${{ github.run_number }} --no-daemon --stacktrace
+      - name: Build APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease -PvCode=${{ github.run_number }} --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          msg=$(grep -E "^e: |error: |What went wrong|Execution failed|Caused by" -A1 build.log | head -40 | tr '\n' '|' | cut -c1-3500)
+          echo "::error title=BuildErrors::$msg"
       - uses: actions/upload-artifact@v4
         with:
           name: ToolBox-Android-APK
