@@ -78,6 +78,24 @@ object Mtz {
         }.distinctBy { it.path }.sortedByDescending { it.lastModified() }
     }
 
+
+    /** يقرأ dumpsys package ويرجع (مكوّن، نوع) لكل فلتر VIEW، الأقرب لـ mtz/theme أولًا. */
+    fun filters(dump: String): List<Pair<String, String>> {
+        val head = Regex("^\\s+[0-9a-f]+ ([\\w.]+/[\\w.$]+) filter [0-9a-f]+")
+        val blocks = mutableListOf<Pair<String, MutableList<String>>>()
+        for (ln in dump.lines()) {
+            val m = head.find(ln)
+            if (m != null) blocks += m.groupValues[1] to mutableListOf()
+            else if (blocks.isNotEmpty() && ln.startsWith("   ")) blocks.last().second += ln.trim()
+        }
+        return blocks.filter { (_, ls) -> ls.any { it.contains("android.intent.action.VIEW") } }
+            .map { (comp, ls) ->
+                val t = Regex("Type: \"([^\"]+)\"").find(ls.joinToString("\n"))?.groupValues?.get(1) ?: ""
+                val score = (if (ls.any { it.contains("mtz", true) }) 2 else 0) + (if (comp.contains("theme", true)) 1 else 0)
+                Triple(comp, if (t.contains('*')) (if (t.startsWith("application/")) "application/octet-stream" else "") else t, score)
+            }.sortedByDescending { it.third }.map { it.first to it.second }.distinct().take(6)
+    }
+
     /** ينسخ الثيم لمسارات تطبيق الثيمات، ثم (اختياريًا) يفتحه. يرجع سجلًا نصيًا بما جرى. */
     fun install(c: Context, f: File, open: Boolean): String {
         val log = StringBuilder()
@@ -98,25 +116,35 @@ object Mtz {
         if (!open) return log.toString()
 
         if (shell) Sh.run("am force-stop $TM")
+        try { l("• Themes " + c.packageManager.getPackageInfo(TM, 0).versionName) }
+        catch (_: Throwable) { l(tr("✘ تطبيق الثيمات غير موجود", "✘ Themes app not found")); return log.toString() }
         var opened = false
-        try {
-            val uri = uriFor(c, src)
-            c.grantUriPermission(TM, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/octet-stream").setPackage(TM)
+        val uri = try { uriFor(c, src).also { c.grantUriPermission(TM, it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } } catch (_: Throwable) { null }
+        // 1) نسأل النظام أي نشاط في تطبيق الثيمات يقبل فتح هذا الملف
+        if (uri != null) for (t in listOf("application/octet-stream", "application/zip", "application/x-zip-compressed", "application/vnd.miui.theme", "application/x-miui-theme", "application/miui-theme", "*/*")) {
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, t).setPackage(TM)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            c.startActivity(i); opened = true
-            l(tr("✔ فتحته في تطبيق الثيمات (طريقة 1)", "✔ Opened in Themes app (method 1)"))
-        } catch (t: Throwable) { l("✘ " + tr("طريقة 1: ", "method 1: ") + (t.message ?: "").take(80)) }
-        if (!opened && shell) {
-            val (code, out) = Sh.run("am start -a android.intent.action.VIEW -d ${Sh.q("file://" + src.path)} -t application/octet-stream -p $TM")
-            if (code == 0 && !out.contains("Error", true)) { opened = true; l(tr("✔ فتحته عبر Shizuku (طريقة 2)", "✔ Opened via Shizuku (method 2)")) }
-            else l("✘ " + tr("طريقة 2: ", "method 2: ") + out.trim().take(120))
+            val ri = c.packageManager.resolveActivity(i, 0) ?: continue
+            try { c.startActivity(i); opened = true; l("✔ ${ri.activityInfo.name.substringAfterLast('.')} ($t)"); break }
+            catch (e: Throwable) { l("✘ ${ri.activityInfo.name.substringAfterLast('.')}: " + (e.message ?: "").take(60)) }
         }
+        if (uri != null && !opened) l(tr("• لا نشاط في الثيمات يقبل VIEW من تطبيق عادي", "• No Themes activity accepts VIEW from a normal app"))
+        // 2) عبر Shizuku: نقرأ فلاتر تطبيق الثيمات ونجرّب كل نشاط يقبل VIEW
+        if (!opened && shell) {
+            val cands = filters(Sh.run("dumpsys package $TM").second)
+            l(tr("• أنشطة VIEW في الثيمات: ", "• Themes VIEW activities: ") + cands.size)
+            for ((comp, type) in cands) {
+                val cmd = "am start -a android.intent.action.VIEW -n $comp -d ${Sh.q("file://" + src.path)}" + (if (type.isNotEmpty()) " -t $type" else "")
+                val (code, out) = Sh.run(cmd)
+                val bad = code != 0 || out.contains("Error", true) || out.contains("Exception", true)
+                if (!bad) { opened = true; l("✔ ${comp.substringAfterLast('/')}"); break } else l("✘ ${comp.substringAfterLast('/')}: " + out.trim().lines().lastOrNull().orEmpty().take(60))
+            }
+        }
+        // 3) آخر حل: فتح تطبيق الثيمات نفسه
         if (!opened) {
             try {
                 val i = c.packageManager.getLaunchIntentForPackage(TM)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (i != null) { c.startActivity(i); opened = true; l(tr("✔ فتحت تطبيق الثيمات: افتح «ثيماتي ← محلي» وستجده هناك", "✔ Opened Themes app: go to My themes → Local")) }
-                else l(tr("✘ تطبيق الثيمات غير موجود", "✘ Themes app not found"))
+                if (i != null) { c.startActivity(i); l(tr("• فتحت تطبيق الثيمات فقط (لم أجد طريقة استيراد مباشرة): افتح «ثيماتي ← محلي»", "• Opened Themes app only: go to My themes → Local")) }
             } catch (t: Throwable) { l("✘ " + (t.message ?: "").take(80)) }
         }
         return log.toString()
