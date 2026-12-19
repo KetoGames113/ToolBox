@@ -93,7 +93,16 @@ object Mtz {
                 val t = Regex("Type: \"([^\"]+)\"").find(ls.joinToString("\n"))?.groupValues?.get(1) ?: ""
                 val score = (if (ls.any { it.contains("mtz", true) }) 2 else 0) + (if (comp.contains("theme", true)) 1 else 0)
                 Triple(comp, if (t.contains('*')) (if (t.startsWith("application/")) "application/octet-stream" else "") else t, score)
-            }.sortedByDescending { it.third }.map { it.first to it.second }.distinct().take(6)
+            }.sortedByDescending { it.third }.map { it.first to it.second }.distinct().take(12)
+    }
+
+    /** يشغّل نشاطًا محددًا من تطبيق الثيمات على الملف (Shizuku). */
+    fun launch(f: File, comp: String, type: String): String {
+        val d = File(ROOT, "MIUI/theme/${f.name}")
+        val src = if (d.exists()) d else f
+        val (code, out) = Sh.run("am start -a android.intent.action.VIEW -n $comp -d ${Sh.q("file://" + src.path)}" + (if (type.isNotEmpty()) " -t $type" else ""))
+        val bad = code != 0 || out.contains("Error", true) || out.contains("Exception", true)
+        return (if (bad) "✘ " else "▶ ") + comp.substringAfterLast('/') + (if (bad) ": " + out.trim().lines().lastOrNull().orEmpty().take(70) else tr(" — شغّلته، شوف الشاشة", " — launched"))
     }
 
     /** ينسخ الثيم لمسارات تطبيق الثيمات، ثم (اختياريًا) يفتحه. يرجع سجلًا نصيًا بما جرى. */
@@ -160,6 +169,7 @@ fun MtzScreen(arg: String) {
     var info by remember { mutableStateOf<Mtz.Info?>(null) }
     var log by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var cands by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     val shz = remember(Tick.n) { Sh.shizukuOk() }
     val up = remember(Tick.n) { Sh.shizukuUp() }
 
@@ -198,6 +208,18 @@ fun MtzScreen(arg: String) {
                     GhostPill(tr("نسخ فقط", "Copy only"), {
                         scope.launch { busy = true; log = withContext(Dispatchers.IO) { Mtz.install(c, inf.file, false) }; busy = false }
                     })
+                }
+                if (shz && !busy) {
+                    Spacer(Modifier.height(8.dp))
+                    GhostPill(tr("جرّب أنشطة الفتح يدويًا", "Try open activities manually"), {
+                        scope.launch { cands = withContext(Dispatchers.IO) { Mtz.filters(Sh.run("dumpsys package ${Mtz.TM}").second) } }
+                    })
+                    cands.forEach { (comp, type) ->
+                        Spacer(Modifier.height(6.dp))
+                        GhostPill(comp.substringAfterLast('/').substringAfterLast('.') + (if (type.isNotEmpty()) " · $type" else ""), {
+                            scope.launch { log = withContext(Dispatchers.IO) { Mtz.launch(inf.file, comp, type) } }
+                        })
+                    }
                 }
                 if (log.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(log.trim(), style = MaterialTheme.typography.bodySmall, color = TextHi) }
             }
