@@ -35,7 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private class AppRow(val pkg: String, val label: String)
+private class VpnAppRow(val pkg: String, val label: String)
 
 @Composable
 fun VpnScreen() {
@@ -166,14 +166,14 @@ fun VpnScreen() {
 @Composable
 private fun AppPicker(onDone: () -> Unit) {
     val c = LocalContext.current
-    var all by remember { mutableStateOf(listOf<AppRow>()) }
+    var all by remember { mutableStateOf(listOf<VpnAppRow>()) }
     var q by remember { mutableStateOf("") }
     val sel = remember { mutableStateListOf<String>().also { it.addAll(Vpn.apps) } }
     LaunchedEffect(Unit) {
         all = withContext(Dispatchers.IO) {
             val pm = c.packageManager
             val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(i, 0).map { AppRow(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            pm.queryIntentActivities(i, 0).map { VpnAppRow(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
                 .filter { it.pkg != c.packageName }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
         }
     }
